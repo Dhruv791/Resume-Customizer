@@ -1,93 +1,71 @@
-# Resume Customizer Web App
+# Resume Customizer
 
-An AI-powered full-stack web application that takes a candidate's resume (PDF or DOCX) and a Job Description (JD), analyzes the alignment using **Google Gemini 2.5 Flash**, and generates a tailored resume with a JD Match Score, missing keyword suggestions, and downloadable **DOCX**, **TXT**, and **PDF** exports.
+A web app that takes your resume (PDF or DOCX) and a job description, then uses Google's Gemini 2.5 Flash model to rewrite and reorder your resume content so it fits the role better. You can preview the tailored version, check the match score, see missing keywords, and download the result as DOCX, TXT, or PDF.
 
----
+## What it does
 
-## Features
+- Accepts a job description (minimum 50 characters) and a PDF or DOCX resume (up to 5 MB).
+- Extracts text from the uploaded file on the backend (`pymupdf` for PDFs, `python-docx` for Word documents).
+- Lets you toggle which sections to rewrite: Summary, Skills, and Experience.
+- Sends the resume text and job description to Gemini 2.5 Flash to:
+  - Rewrite the summary/objective for the target role.
+  - Group skills into JD-matched skills and remaining skills.
+  - Rephrase and reorder experience bullets around relevant keywords without making up jobs or skills.
+  - List missing keywords from the job description with suggestions on where they could fit.
+  - Estimate an original vs. tailored match score (0–100).
+- Exports the tailored resume as `.docx`, `.txt`, or `.pdf`, or copies it as plain text.
 
-- **Job Description Input**: Paste the full JD with live character validation (`50+` characters).
-- **Resume Upload & Parsing**: Drag-and-drop or file picker supporting **PDF** (`pymupdf`) and **DOCX** (`python-docx`, including paragraphs and tables) up to 5 MB, displaying file name and size.
-- **Section-Wise Customization Toggles**: Choose which sections to tailor (`Summary / Objective`, `Relevant Skills`, `Experience Bullets`).
-- **Gemini 2.5 Flash Tailoring**:
-  - Rewrites the professional summary to align with the JD.
-  - Separates and highlights JD-matched skills from remaining skills.
-  - Reorders and rephrases experience bullets with relevant JD terminology without fabricating roles, dates, or skills.
-  - Suggests missing JD keywords with actionable placement advice.
-- **JD Match Score**: Shows estimated **Original % → Tailored %** match scores with a concise rationale.
-- **Multi-Format Export & Copy**: One-click **Copy** plus formatted **DOCX**, **TXT**, and **PDF** downloads.
-- **Error Handling**: Validates file type/size, scanned/empty PDFs, JD length, and Gemini API rate limits/authentication failures gracefully.
+## Tech stack and LLM
 
----
-
-## Tech Stack
-
-| Layer | Technology |
-| :--- | :--- |
-| **Frontend** | Next.js 16 (App Router, React 19, TypeScript), Tailwind CSS, `lucide-react` |
-| **Backend** | Python 3.11+, FastAPI, Uvicorn, Pydantic |
-| **Resume Parsing** | `pymupdf` (PDF), `python-docx` (DOCX) |
-| **Document Export** | `python-docx` (DOCX), `pymupdf.Story` (PDF), UTF-8 plain text (TXT) |
-| **LLM Provider & Model** | **Google Gemini** — `gemini-2.5-flash` via the `google-genai` SDK (direct integration with Pydantic JSON schema structured outputs) |
-| **Hosting** | **Vercel** (Frontend) + **Render** (Backend) |
-
----
+- Frontend: Next.js 16 (App Router, TypeScript), Tailwind CSS, `lucide-react`
+- Backend: Python, FastAPI, Uvicorn, Pydantic
+- File parsing & export: `pymupdf` (PDF read/write), `python-docx` (DOCX read/write)
+- LLM: Google Gemini (`gemini-2.5-flash`) using the `google-genai` Python SDK with structured JSON schema output (`temperature=0.3`)
+- Hosting: Vercel (frontend) and Render (backend)
 
 ## Architecture
 
+The Next.js frontend runs as a single-page app and talks directly to the FastAPI backend over REST:
+
 ```text
-+--------------------------------------------------+
-|         Next.js Frontend (Vercel)                |
-|  - JD textarea + PDF/DOCX upload + section pills |
-|  - Match Score + Tailored Preview + Downloads    |
-+------------------------+-------------------------+
-                         | HTTPS / REST (CORS)
-                         v
-+--------------------------------------------------+
-|         FastAPI Backend (Render)                 |
-|  - GET  /health         Health & Gemini check    |
-|  - POST /api/parse      PDF/DOCX text extraction |
-|  - POST /api/customize  Parse + Gemini tailoring |
-|  - POST /api/export     DOCX / TXT / PDF export  |
-+------------------------+-------------------------+
-                         | google-genai SDK
-                         v
-+--------------------------------------------------+
-|       Google Gemini API (gemini-2.5-flash)       |
-|  - Structured JSON output (temperature = 0.3)    |
-+--------------------------------------------------+
+Next.js Frontend (Vercel)
+   |
+   |  GET  /health         -> checks backend and API key status
+   |  POST /api/parse      -> extracts text from PDF/DOCX
+   |  POST /api/customize  -> parses file, calls Gemini 2.5 Flash, returns JSON
+   |  POST /api/export     -> generates DOCX, TXT, or PDF file download
+   v
+FastAPI Backend (Render)
+   |
+   v
+Google Gemini API (gemini-2.5-flash)
 ```
 
-### Repository Structure
+Folder layout:
 
 ```text
-Resume Customiser/
+Resume-Customizer/
 ├── backend/
-│   ├── main.py              # FastAPI app, CORS, and REST endpoints
-│   ├── parser.py            # PDF/DOCX validation and text extraction
-│   ├── customizer.py        # Gemini 2.5 Flash prompt + Pydantic schema
-│   ├── exporter.py          # DOCX, TXT, and PDF resume generators
-│   ├── requirements.txt     # Python dependencies
-│   ├── .env.example         # Backend env template
-│   └── tests/               # Unit tests (parser, customizer, exporter)
+│   ├── main.py             # FastAPI app, CORS, and API routes
+│   ├── parser.py           # PDF and DOCX validation + text extraction
+│   ├── customizer.py       # Gemini 2.5 Flash prompt and Pydantic response schema
+│   ├── exporter.py         # DOCX, TXT, and PDF file builders
+│   ├── requirements.txt
+│   ├── .env.example
+│   └── tests/              # Unit tests for parser, customizer, and exporter
 ├── frontend/
-│   ├── src/app/page.tsx     # Single-page Next.js App Router UI
-│   ├── src/app/layout.tsx   # Root layout & metadata
-│   ├── package.json         # Frontend dependencies
-│   └── .env.example         # Frontend env template
+│   ├── src/app/page.tsx    # Single-page UI
+│   ├── src/app/layout.tsx
+│   ├── package.json
+│   └── .env.example
 └── README.md
 ```
 
----
+## Running locally
 
-## Local Setup & Run Instructions
+You will need Python 3.10+ (3.11 recommended), Node.js 20+, and a Gemini API key from [Google AI Studio](https://aistudio.google.com/).
 
-### Prerequisites
-- Python 3.10+ (3.11 recommended)
-- Node.js 20+
-- A Google AI Studio API key ([aistudio.google.com](https://aistudio.google.com/))
-
-### 1. Backend Setup (`backend/`)
+### Backend
 
 ```powershell
 cd backend
@@ -96,61 +74,57 @@ python -m venv venv
 pip install -r requirements.txt
 ```
 
-Create `backend/.env` from `backend/.env.example`:
+Copy `backend/.env.example` to `backend/.env` and add your API key:
+
 ```env
-GEMINI_API_KEY=your_actual_gemini_api_key
+GEMINI_API_KEY=your_gemini_api_key_here
 FRONTEND_URL=http://localhost:3000
 ```
 
-Start the FastAPI server:
+Start the API server:
+
 ```powershell
 uvicorn main:app --reload --port 8000
 ```
 
-Run backend unit tests:
+To run the backend unit tests:
+
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
-### 2. Frontend Setup (`frontend/`)
+### Frontend
 
-In a second terminal:
+In a separate terminal:
+
 ```powershell
 cd frontend
 npm install
 ```
 
-Create `frontend/.env.local` from `frontend/.env.example`:
+Copy `frontend/.env.example` to `frontend/.env.local`:
+
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:8000
 ```
 
 Start the Next.js dev server:
+
 ```powershell
 npm run dev
 ```
 
-Open `http://localhost:3000` in your browser.
-
----
+Open `http://localhost:3000`.
 
 ## Deployment
 
-- **Backend (Render)**:
-  - Root Directory: `backend`
-  - Build Command: `pip install -r requirements.txt`
-  - Start Command: `uvicorn main:app --host 0.0.0.0 --port $PORT`
-  - Env Vars: `GEMINI_API_KEY`, `PYTHON_VERSION=3.11.9`, `FRONTEND_URL=<your-vercel-url>`
-- **Frontend (Vercel)**:
-  - Root Directory: `frontend`
-  - Env Var: `NEXT_PUBLIC_API_URL=<your-render-url>`
+- Backend on Render: Root directory `backend`, build command `pip install -r requirements.txt`, start command `uvicorn main:app --host 0.0.0.0 --port $PORT`. Set `GEMINI_API_KEY`, `PYTHON_VERSION=3.11.9`, and `FRONTEND_URL` (your Vercel URL).
+- Frontend on Vercel: Root directory `frontend`, with `NEXT_PUBLIC_API_URL` pointing to the Render service URL.
 
----
+## Limitations and trade-offs
 
-## Known Limitations & Trade-Offs
-
-- **Scanned / Image-Only PDFs**: `pymupdf` extracts embedded text; image-only scanned PDFs without an OCR text layer return a helpful `422` validation error instead of running heavy OCR.
-- **Stateless Design**: No database or authentication is used, keeping the architecture fast and lightweight; customized resumes are not persisted after closing the browser tab.
-- **Heuristic Match Score**: The Original and Tailored Match Scores are LLM-estimated alignment scores rather than a proprietary employer ATS parser.
-- **Free-Tier Cold Starts**: When hosted on Render's free plan, the first request after inactivity may take 30–50 seconds while the container wakes up.
-- **Template Export**: Downloaded DOCX/PDF files use a clean, ATS-friendly standard layout rather than replicating arbitrary visual templates from the uploaded file.
+- Scanned PDFs: Image-only PDFs without embedded text cannot be parsed without OCR, so the API rejects them with a 422 error asking for a text-based PDF or DOCX.
+- No database or login: Everything is stateless per session, so previous versions are not saved after refreshing.
+- Match score estimate: The before/after match percentages come from the LLM's comparison of the resume and job description rather than a company's actual ATS software.
+- Export layout: Generated DOCX and PDF files use a standard single-column resume layout instead of trying to recreate the original file's custom design.
+- Render cold starts: On Render's free tier, the backend goes to sleep when idle and takes around 30–50 seconds to respond on the first request.
