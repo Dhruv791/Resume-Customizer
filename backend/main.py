@@ -7,6 +7,8 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
+from pydantic import BaseModel
 
 from customizer import (
     GEMINI_MODEL,
@@ -14,12 +16,41 @@ from customizer import (
     MIN_JD_LENGTH,
     CustomizationError,
     SectionSelection,
+    TailoredResume,
     customize_resume_with_gemini,
+)
+from exporter import (
+    build_safe_filename,
+    generate_docx_bytes,
+    generate_pdf_bytes,
+    generate_txt_bytes,
 )
 from parser import ResumeParseError, parse_resume_file
 
 # Load local .env with utf-8-sig so Windows UTF-8 BOM does not break variable names.
 load_dotenv(dotenv_path=Path(__file__).with_name(".env"), encoding="utf-8-sig")
+
+EXPORT_HANDLERS = {
+    "docx": (
+        generate_docx_bytes,
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ),
+    "txt": (
+        generate_txt_bytes,
+        "text/plain; charset=utf-8",
+    ),
+    "pdf": (
+        generate_pdf_bytes,
+        "application/pdf",
+    ),
+}
+
+
+class ExportRequest(BaseModel):
+    """Payload for exporting a tailored resume as DOCX, TXT, or PDF."""
+
+    format: str
+    customized_resume: TailoredResume
 
 
 def _get_allowed_origins() -> list[str]:
@@ -36,8 +67,8 @@ def _get_allowed_origins() -> list[str]:
 
 app = FastAPI(
     title="Resume Customizer API",
-    version="0.2.0",
-    description="Backend API for parsing resumes and tailoring them to job descriptions with Gemini 2.5 Flash.",
+    version="0.3.0",
+    description="Backend API for parsing resumes, tailoring with Gemini 2.5 Flash, and exporting DOCX/TXT/PDF.",
 )
 
 app.add_middleware(
@@ -46,6 +77,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 
 
@@ -145,3 +177,25 @@ async def customize_resume_endpoint(
         "missing_keywords": [kw.model_dump() for kw in result.missing_keywords],
         "customized_resume": result.customized_resume.model_dump(),
     }
+
+
+@app.post("/api/export")
+def export_resume_endpoint(request: ExportRequest) -> Response:
+    """Export a tailored resume payload as a downloadable DOCX, TXT, or PDF file."""
+    fmt = request.format.strip().lower()
+    handler = EXPORT_HANDLERS.get(fmt)
+    if handler is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported export format. Choose docx, txt, or pdf.",
+        )
+
+    generator, media_type = handler
+    payload = generator(request.customized_resume)
+    filename = build_safe_filename(request.customized_resume.candidate_name, fmt)
+
+    return Response(
+        content=payload,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

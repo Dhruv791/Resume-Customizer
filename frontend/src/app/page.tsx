@@ -9,6 +9,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
   FileText,
   FolderGit2,
   GraduationCap,
@@ -164,6 +165,7 @@ export default function Home() {
   const [result, setResult] = useState<CustomizeResponse | null>(null);
   const [activeTab, setActiveTab] = useState<"tailored" | "original">("tailored");
   const [copied, setCopied] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<"docx" | "txt" | "pdf" | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const fetchHealthStatus = useCallback(async (): Promise<{
@@ -305,6 +307,52 @@ export default function Home() {
       setTimeout(() => setCopied(false), 2000);
     } catch {
       setErrorMessage("Unable to copy to clipboard in this browser.");
+    }
+  };
+
+  const handleDownload = async (format: "docx" | "txt" | "pdf") => {
+    if (!result) return;
+    setErrorMessage(null);
+    setExportingFormat(format);
+
+    try {
+      const response = await fetch(`${API_URL}/api/export`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          format,
+          customized_resume: result.customized_resume,
+        }),
+      });
+
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        const detail =
+          payload && typeof payload.detail === "string"
+            ? payload.detail
+            : `Export failed (HTTP ${response.status}).`;
+        throw new Error(detail);
+      }
+
+      const blob = await response.blob();
+      const disposition = response.headers.get("Content-Disposition") || "";
+      const match = disposition.match(/filename="?([^"]+)"?/i);
+      const filename = match?.[1] || `tailored_resume.${format}`;
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : `Failed to download ${format.toUpperCase()} file.`
+      );
+    } finally {
+      setExportingFormat(null);
     }
   };
 
@@ -594,23 +642,44 @@ export default function Home() {
                     </button>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyPlainText()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                  >
-                    {copied ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-600" />
-                        Copied!
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        Copy Text
-                      </>
-                    )}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyPlainText()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      {copied ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          Copied!
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          Copy
+                        </>
+                      )}
+                    </button>
+                    {(["docx", "txt", "pdf"] as const).map((fmt) => {
+                      const isExporting = exportingFormat === fmt;
+                      return (
+                        <button
+                          key={fmt}
+                          type="button"
+                          onClick={() => void handleDownload(fmt)}
+                          disabled={exportingFormat !== null}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold uppercase text-indigo-700 transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {isExporting ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Download className="h-3.5 w-3.5" />
+                          )}
+                          {fmt}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 {activeTab === "tailored" ? (
